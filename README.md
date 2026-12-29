@@ -48,7 +48,7 @@ The system is designed as a pipeline, moving from string parsing to recursive de
 | **`hand.rs`** | Recursive backtracking to find all valid hand interpretations. | `Meld`, `KanType`, `HandStructure` |
 | **`wait.rs`** | Identifying the "winning shape" to determine fu and Pinfu eligibility. | `WaitType` |
 | **`yaku.rs`** | Pattern matching for scoring conditions (Tanyao, Honitsu, etc.). | `Yaku`, `YakuResult` |
-| **`scoring.rs`** | The final calculator for Fu, Han, and point payouts. | `ScoringResult`, `Payment` |
+| **`scoring.rs`** | The final calculator for Fu, Han, and point payouts. | `HandScore`, `ScoringResult`, `Payment` |
 | **`context.rs`** | Tracking game metadata (winds, dora indicators, win type). | `GameContext` |
 | **`rules.rs`** | The game variant (four or three players) and optional rule switches, off by default. | `Rules`, `Variant`, `Renhou` |
 | **`local_yaku.rs`** | Local yaku, scored only when switched on in `Rules`. | N/A |
@@ -147,6 +147,7 @@ The engine follows a linear transformation of data to ensure that hands with mul
 3. **Wait Detection:** For every valid structure, the engine checks how the `winning_tile` fits. This determines if the wait was "difficult" (2 fu for Kanchan/Penchan/Tanki) or "ideal" (0 fu for Ryanmen).
 4. **Yaku & Dora:** The engine iterates through the yaku list. It handles han-reduction for open hands (e.g., Honitsu drops from 3 han to 2) and calculates the total Han by adding regular Dora, Ura Dora, Akadora and, in sanma, Nukidora.
 5. **Fu Calculation:** Minipoints are summed based on triplets (simple vs. terminal/honor), kans (closed vs. open, simple vs. terminal/honor), the wait type, and the pair type, then rounded up to the nearest 10 (with the 25-fu Chiitoitsu exception).
+6. **Choosing the Score:** `score_hand` runs these steps for every interpretation and returns the one that pays the most. When they pay the same, a real yakuman comes before a counted one, then higher han, then higher fu.
 
 ---
 
@@ -367,19 +368,13 @@ cargo add agari
 
 ```rust
 use agari::context::{GameContext, WinType};
-use agari::hand::decompose_hand;
-use agari::parse::{parse_hand, to_counts};
-use agari::scoring::calculate_score;
+use agari::parse::parse_hand;
+use agari::scoring::score_hand;
 use agari::tile::Honor;
-use agari::yaku::detect_yaku_with_context;
 
 fn main() {
     // Parse the hand
     let tiles = parse_hand("123m456p789s11122z").unwrap();
-    let counts = to_counts(&tiles);
-
-    // Find all valid hand structures
-    let structures = decompose_hand(&counts);
 
     // Set up game context
     let context = GameContext::new(WinType::Tsumo, Honor::East, Honor::East)
@@ -387,39 +382,28 @@ fn main() {
         .with_winning_tile(tiles[0])
         .with_dora(vec![tiles[1]]);
 
-    // Score each interpretation and find the best
-    let best = structures
-        .iter()
-        .map(|s| {
-            let yaku = detect_yaku_with_context(s, &counts, &context);
-            let score = calculate_score(s, &yaku, &context);
-            (s, yaku, score)
-        })
-        .max_by(|a, b| {
-            a.2.payment.total.cmp(&b.2.payment.total)
-                .then_with(|| a.2.han.cmp(&b.2.han))
-        })
-        .unwrap();
+    // Score the hand (the empty slice is for called melds)
+    let best = score_hand(&tiles, &[], &context).unwrap();
 
-    println!("Han: {}, Fu: {}", best.2.han, best.2.fu.total);
-    println!("Payment: {} points", best.2.payment.total);
+    println!("Yaku: {:?}", best.yaku.yaku_list);
+    println!("Han: {}, Fu: {}", best.score.han, best.score.fu.total);
+    println!("Payment: {} points", best.score.payment.total);
 }
 ```
+
+`score_all_interpretations` takes the same arguments and returns every interpretation, best first.
 
 ### Scoring with Called Melds
 
 ```rust
 use agari::context::{GameContext, WinType};
-use agari::hand::decompose_hand_with_melds;
-use agari::parse::{parse_hand_with_aka, to_counts};
-use agari::scoring::calculate_score;
+use agari::parse::parse_hand_with_aka;
+use agari::scoring::score_hand;
 use agari::tile::Honor;
-use agari::yaku::detect_yaku_with_context;
 
 fn main() {
     // Parse hand with called melds: (123p) is an open chi
     let parsed = parse_hand_with_aka("456m789s11z(123p)(777z)").unwrap();
-    let counts = to_counts(&parsed.tiles);
 
     // Extract called melds
     let called_melds: Vec<_> = parsed.called_melds
@@ -427,14 +411,11 @@ fn main() {
         .map(|cm| cm.meld.clone())
         .collect();
 
-    // Decompose with pre-declared melds
-    let structures = decompose_hand_with_melds(&counts, &called_melds);
-
     let context = GameContext::new(WinType::Ron, Honor::East, Honor::South)
-        .open()  // Mark hand as open
         .with_winning_tile(parsed.tiles[0]);
 
-    // ... score as above
+    let best = score_hand(&parsed.tiles, &called_melds, &context).unwrap();
+    println!("Payment: {} points", best.score.payment.total);
 }
 ```
 
