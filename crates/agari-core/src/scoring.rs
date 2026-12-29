@@ -598,7 +598,7 @@ mod tests {
 
     // ===== Helper Functions =====
 
-    fn score_hand(hand: &str, context: &GameContext) -> Vec<ScoringResult> {
+    fn all_scores(hand: &str, context: &GameContext) -> Vec<ScoringResult> {
         let tiles = parse_hand(hand).unwrap();
         let counts = to_counts(&tiles);
         let structures = decompose_hand(&counts);
@@ -876,7 +876,6 @@ mod tests {
         // because the 1 also appears in the sequence 123 (not a true shanpon).
         //
         // Hand: 99m 111123p 789s (222z) - won on 1p by ron
-        // This is the exact case from the Tenhou validation mismatch.
         use crate::hand::decompose_hand_with_melds;
         use crate::parse::parse_hand_with_aka;
 
@@ -1192,7 +1191,7 @@ mod tests {
             .riichi()
             .with_winning_tile(Tile::suited(Suit::Man, 4));
 
-        let results = score_hand("234m456p789s11122z", &context);
+        let results = all_scores("234m456p789s11122z", &context);
         let best = best_score(&results);
 
         // Should have at least 2 han (riichi + menzen tsumo)
@@ -1206,7 +1205,7 @@ mod tests {
         let context = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 4)); // Ryanmen
 
-        let results = score_hand("123456m789p234s55p", &context);
+        let results = all_scores("123456m789p234s55p", &context);
         let best = best_score(&results);
 
         // Should be 20 fu (pinfu tsumo special case)
@@ -1223,7 +1222,7 @@ mod tests {
             .with_winning_tile(Tile::suited(Suit::Man, 5));
 
         // 111m 234m 345m 555m 99m - chinitsu without ittsu
-        let results = score_hand("111234345555m99m", &context);
+        let results = all_scores("111234345555m99m", &context);
         let best = best_score(&results);
 
         // Chinitsu closed = 6 han + menzen tsumo = 1 han = 7 han = Haneman
@@ -1238,7 +1237,7 @@ mod tests {
             .tenhou()
             .with_winning_tile(Tile::suited(Suit::Man, 4));
 
-        let results = score_hand("234m456p789s11122z", &context);
+        let results = all_scores("234m456p789s11122z", &context);
         let best = best_score(&results);
 
         assert_eq!(best.score_level, ScoreLevel::Yakuman(1));
@@ -1401,7 +1400,7 @@ mod tests {
             .riichi()
             .with_winning_tile(Tile::suited(Suit::Sou, 2));
 
-        let results = score_hand("22334455667799s", &context);
+        let results = all_scores("22334455667799s", &context);
         let best = best_score(&results);
 
         // Riichi(1) + Menzen Tsumo(1) + Pinfu(1) + Ryanpeikou(3) + Chinitsu(6) = 12 han
@@ -1420,7 +1419,7 @@ mod tests {
             .with_winning_tile(Tile::suited(Suit::Sou, 2))
             .with_dora(vec![Tile::suited(Suit::Sou, 1)]); // 2s is dora
 
-        let results = score_hand("22334455667799s", &context);
+        let results = all_scores("22334455667799s", &context);
         let best = best_score(&results);
 
         // Riichi(1) + Ippatsu(1) + Menzen Tsumo(1) + Pinfu(1) + Ryanpeikou(3) + Chinitsu(6) + Dora(2) = 15 han
@@ -1435,7 +1434,7 @@ mod tests {
         let context = GameContext::new(WinType::Tsumo, Honor::East, Honor::East)
             .with_winning_tile(Tile::suited(Suit::Man, 1));
 
-        let results = score_hand("19m19p19s12345677z", &context);
+        let results = all_scores("19m19p19s12345677z", &context);
         let best = best_score(&results);
 
         assert_eq!(best.score_level, ScoreLevel::Yakuman(1));
@@ -1450,7 +1449,7 @@ mod tests {
         let context = GameContext::new(WinType::Tsumo, Honor::East, Honor::East)
             .with_winning_tile(Tile::suited(Suit::Man, 1));
 
-        let results = score_hand("111222333m444p55z", &context);
+        let results = all_scores("111222333m444p55z", &context);
         let best = best_score(&results);
 
         assert_eq!(best.score_level, ScoreLevel::Yakuman(1));
@@ -1464,7 +1463,7 @@ mod tests {
             .tenhou()
             .with_winning_tile(Tile::suited(Suit::Man, 4));
 
-        let results = score_hand("234m456p789s11122z", &context);
+        let results = all_scores("234m456p789s11122z", &context);
         let best = best_score(&results);
 
         assert_eq!(best.score_level, ScoreLevel::Yakuman(1));
@@ -1479,7 +1478,7 @@ mod tests {
             .with_winning_tile(Tile::suited(Suit::Man, 5));
 
         // Chinitsu (6) + Riichi (1) + Menzen Tsumo (1) = 8 han = Baiman
-        let results = score_hand("123345567789m55m", &context);
+        let results = all_scores("123345567789m55m", &context);
         let best = best_score(&results);
 
         assert!(best.han < 13);
@@ -1544,7 +1543,7 @@ mod tests {
         let context = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 9));
 
-        let results = score_hand("111m333m555p777s99s", &context);
+        let results = all_scores("111m333m555p777s99s", &context);
         let best = best_score(&results);
 
         assert_eq!(best.han, 26);
@@ -1558,7 +1557,7 @@ mod tests {
         let context = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::honor(Honor::Green));
 
-        let results = score_hand("11122233355566z", &context);
+        let results = all_scores("11122233355566z", &context);
         let best = best_score(&results);
 
         assert_eq!(best.han, 39);
@@ -1572,7 +1571,7 @@ mod tests {
         let context = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::honor(Honor::North));
 
-        let results = score_hand("11144555666777z", &context);
+        let results = all_scores("11144555666777z", &context);
         let best = best_score(&results);
 
         assert_eq!(best.han, 52);
@@ -1587,7 +1586,7 @@ mod tests {
         let context = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::honor(Honor::White));
 
-        let results = score_hand("11122233344455z", &context);
+        let results = all_scores("11122233344455z", &context);
         let best = best_score(&results);
 
         assert_eq!(best.han, 65);
@@ -1621,7 +1620,7 @@ mod tests {
         let context = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::honor(Honor::East));
 
-        let results = score_hand("55566677711122z", &context);
+        let results = all_scores("55566677711122z", &context);
         let best = best_score(&results);
 
         assert_eq!(best.han, 26);
@@ -1637,7 +1636,7 @@ mod tests {
         let context = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::honor(Honor::White));
 
-        let results = score_hand("11122233344555z", &context);
+        let results = all_scores("11122233344555z", &context);
         let best = best_score(&results);
 
         assert_eq!(best.han, 26);
@@ -1651,7 +1650,7 @@ mod tests {
         let context = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::honor(Honor::Green));
 
-        let results = score_hand("222333444888s66z", &context);
+        let results = all_scores("222333444888s66z", &context);
         let best = best_score(&results);
 
         assert_eq!(best.han, 39);
@@ -1665,7 +1664,7 @@ mod tests {
         let context = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 9));
 
-        let results = score_hand("111999m111p11199s", &context);
+        let results = all_scores("111999m111p11199s", &context);
         let best = best_score(&results);
 
         assert_eq!(best.han, 39);
@@ -1682,7 +1681,7 @@ mod tests {
         let context = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::honor(Honor::North));
 
-        let results = score_hand("11122233344555z", &context);
+        let results = all_scores("11122233344555z", &context);
         let best = best_score(&results);
 
         assert_eq!(best.han, 52);
@@ -1708,7 +1707,7 @@ mod tests {
             .with_winning_tile(Tile::suited(Suit::Sou, 2))
             .with_dora(vec![Tile::suited(Suit::Sou, 1)]); // 2s is dora
 
-        let results = score_hand("22334455667799s", &context);
+        let results = all_scores("22334455667799s", &context);
         let best = best_score(&results);
 
         // Should pick Ryanpeikou interpretation (higher han)
@@ -1734,7 +1733,7 @@ mod tests {
         let context = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 2));
 
-        let results = score_hand("22334455667799s", &context);
+        let results = all_scores("22334455667799s", &context);
         let best = best_score(&results);
 
         // Ryanpeikou + Pinfu + Chinitsu + Menzen Tsumo = 3 + 1 + 6 + 1 = 11 han (Sanbaiman)
@@ -1764,7 +1763,7 @@ mod tests {
         // Test with ryanmen wait (3m) - should get Pinfu
         let context_ryanmen = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 3));
-        let results_ryanmen = score_hand("334455m334455p66s", &context_ryanmen);
+        let results_ryanmen = all_scores("334455m334455p66s", &context_ryanmen);
         let best_ryanmen = best_score(&results_ryanmen);
 
         // Pinfu + Menzen Tsumo + Tanyao + Ryanpeikou = 1 + 1 + 1 + 3 = 6 han, 20 fu
@@ -1777,7 +1776,7 @@ mod tests {
         // Test with tanki wait (6s) - should NOT get Pinfu
         let context_tanki = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 6));
-        let results_tanki = score_hand("334455m334455p66s", &context_tanki);
+        let results_tanki = all_scores("334455m334455p66s", &context_tanki);
         let best_tanki = best_score(&results_tanki);
 
         // Menzen Tsumo + Tanyao + Ryanpeikou = 1 + 1 + 3 = 5 han, 30 fu (no Pinfu)
@@ -1800,12 +1799,12 @@ mod tests {
 
         let context_ryanmen = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 3)); // 3m gives ryanmen (2-5 wait on 345)
-        let results_ryanmen = score_hand("334455m334455p66s", &context_ryanmen);
+        let results_ryanmen = all_scores("334455m334455p66s", &context_ryanmen);
         let best_ryanmen = best_score(&results_ryanmen);
 
         let context_tanki = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 6));
-        let results_tanki = score_hand("334455m334455p66s", &context_tanki);
+        let results_tanki = all_scores("334455m334455p66s", &context_tanki);
         let best_tanki = best_score(&results_tanki);
 
         // 6 han (Haneman) pays more than 5 han (Mangan)
@@ -1842,7 +1841,7 @@ mod tests {
         for tile in &ryanmen_tiles {
             let context = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
                 .with_winning_tile(*tile);
-            let results = score_hand("334455m334455p66s", &context);
+            let results = all_scores("334455m334455p66s", &context);
             let best = best_score(&results);
             ryanmen_scores.push((tile, best.han, best.fu.total, best.payment.total));
         }
@@ -1874,10 +1873,9 @@ mod tests {
     }
 
     #[test]
-    fn test_winning_tile_inference_chooses_best_for_mahjong_soul_hand() {
-        // This is the exact hand from the MahjongSoul screenshot that prompted
-        // the winning tile inference feature:
-        // Hand: 440566m334405p66s (with red fives represented as 0)
+    fn test_winning_tile_inference_chooses_best_for_ryanpeikou_hand() {
+        // The hand that prompted the winning tile inference feature:
+        // 440566m334405p66s (with red fives represented as 0)
         // Note: We test with regular 5s since the scoring module doesn't track aka
         //
         // The actual hand is: 445566m334455p66s
@@ -1892,13 +1890,13 @@ mod tests {
         let context_good = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .riichi()
             .with_winning_tile(Tile::suited(Suit::Man, 4)); // Ryanmen on 3-6 for 456
-        let results_good = score_hand("445566m334455p66s", &context_good);
+        let results_good = all_scores("445566m334455p66s", &context_good);
         let best_good = best_score(&results_good);
 
         let context_bad = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .riichi()
             .with_winning_tile(Tile::suited(Suit::Sou, 6)); // Tanki
-        let results_bad = score_hand("445566m334455p66s", &context_bad);
+        let results_bad = all_scores("445566m334455p66s", &context_bad);
         let best_bad = best_score(&results_bad);
 
         // Good interpretation: Riichi + Menzen Tsumo + Pinfu + Tanyao + Ryanpeikou
@@ -1933,7 +1931,7 @@ mod tests {
         let context = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 6)); // Tanki - suboptimal
 
-        let results = score_hand("334455m334455p66s", &context);
+        let results = all_scores("334455m334455p66s", &context);
         let best = best_score(&results);
 
         // Should use the explicit tanki wait, giving 30 fu (no Pinfu)
@@ -1952,13 +1950,13 @@ mod tests {
         // Tanki wait on 2s
         let context_tanki = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 2));
-        let results_tanki = score_hand("234567m234567p22s", &context_tanki);
+        let results_tanki = all_scores("234567m234567p22s", &context_tanki);
         let best_tanki = best_score(&results_tanki);
 
         // Ryanmen wait on 7m (completing 567m, waiting on 4-7)
         let context_ryanmen = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 7));
-        let results_ryanmen = score_hand("234567m234567p22s", &context_ryanmen);
+        let results_ryanmen = all_scores("234567m234567p22s", &context_ryanmen);
         let best_ryanmen = best_score(&results_ryanmen);
 
         // Both should be valid, but tanki has +2 fu for wait
@@ -1984,13 +1982,13 @@ mod tests {
         // Ryanmen on 8s
         let context_8s = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 8));
-        let results_8s = score_hand("22334455667788s", &context_8s);
+        let results_8s = all_scores("22334455667788s", &context_8s);
         let best_8s = best_score(&results_8s);
 
         // Ryanmen on 2s
         let context_2s = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 2));
-        let results_2s = score_hand("22334455667788s", &context_2s);
+        let results_2s = all_scores("22334455667788s", &context_2s);
         let best_2s = best_score(&results_2s);
 
         // Both should give Pinfu + Ryanpeikou + Chinitsu + Menzen Tsumo + Tanyao
@@ -2011,7 +2009,7 @@ mod tests {
         let context = GameContext::new(WinType::Tsumo, Honor::East, Honor::South);
         // Note: No with_winning_tile call
 
-        let results = score_hand("334455m334455p66s", &context);
+        let results = all_scores("334455m334455p66s", &context);
         let best = best_score(&results);
 
         // Without winning tile, Pinfu cannot be awarded (can't verify ryanmen wait)
@@ -2038,7 +2036,7 @@ mod tests {
             .with_winning_tile(Tile::suited(Suit::Man, 7)) // Ryanmen wait
             .with_dora(vec![Tile::suited(Suit::Man, 6)]); // 7m is dora
 
-        let results = score_hand("234567m234567p22s", &context_7m);
+        let results = all_scores("234567m234567p22s", &context_7m);
         let best = best_score(&results);
 
         // Should include dora from the 7m tiles
@@ -2060,7 +2058,7 @@ mod tests {
         let context = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 1));
 
-        let results = score_hand("111222333m456p77s", &context);
+        let results = all_scores("111222333m456p77s", &context);
         let best = best_score(&results);
 
         // Has triplets, so no Pinfu
@@ -2079,7 +2077,7 @@ mod tests {
         let context = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 1));
 
-        let results = score_hand("1133m2255p4477s11z", &context);
+        let results = all_scores("1133m2255p4477s11z", &context);
 
         // Find the Chiitoitsu interpretation
         let chiitoitsu_result = results.iter().find(|r| r.fu.total == 25);
@@ -2101,12 +2099,12 @@ mod tests {
         // 3m is a ryanmen wait (Pinfu applies), 6s is a tanki wait (no Pinfu)
         let context_good = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 3)); // Ryanmen
-        let results_good = score_hand("334455m334455p66s", &context_good);
+        let results_good = all_scores("334455m334455p66s", &context_good);
         let best_good = best_score(&results_good);
 
         let context_bad = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 6)); // Tanki
-        let results_bad = score_hand("334455m334455p66s", &context_bad);
+        let results_bad = all_scores("334455m334455p66s", &context_bad);
         let best_bad = best_score(&results_bad);
 
         // The "good" interpretation should be preferred (more han, more payment)
@@ -2135,12 +2133,12 @@ mod tests {
 
         let context_kanchan = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 4)); // Kanchan
-        let results_kanchan = score_hand("334455m334455p66s", &context_kanchan);
+        let results_kanchan = all_scores("334455m334455p66s", &context_kanchan);
         let best_kanchan = best_score(&results_kanchan);
 
         let context_ryanmen = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 3)); // Ryanmen
-        let results_ryanmen = score_hand("334455m334455p66s", &context_ryanmen);
+        let results_ryanmen = all_scores("334455m334455p66s", &context_ryanmen);
         let best_ryanmen = best_score(&results_ryanmen);
 
         // Kanchan should NOT get Pinfu
@@ -2171,7 +2169,7 @@ mod tests {
         ] {
             let context =
                 GameContext::new(WinType::Tsumo, Honor::East, Honor::South).with_winning_tile(tile);
-            let results = score_hand(hand, &context);
+            let results = all_scores(hand, &context);
             let best = best_score(&results);
             assert_eq!(
                 best.fu.total, 20,
@@ -2189,7 +2187,7 @@ mod tests {
         for tile in [Tile::suited(Suit::Man, 4), Tile::suited(Suit::Pin, 4)] {
             let context =
                 GameContext::new(WinType::Tsumo, Honor::East, Honor::South).with_winning_tile(tile);
-            let results = score_hand(hand, &context);
+            let results = all_scores(hand, &context);
             let best = best_score(&results);
             assert_eq!(
                 best.fu.total, 30,
@@ -2207,7 +2205,7 @@ mod tests {
         let tile = Tile::suited(Suit::Sou, 6);
         let context =
             GameContext::new(WinType::Tsumo, Honor::East, Honor::South).with_winning_tile(tile);
-        let results = score_hand(hand, &context);
+        let results = all_scores(hand, &context);
         let best = best_score(&results);
         assert_eq!(
             best.fu.total, 30,
@@ -2233,12 +2231,12 @@ mod tests {
         // Test that ryanmen wins over tanki when both are valid
         let context_ryanmen = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 7)); // Ryanmen on 567
-        let results_ryanmen = score_hand("234567m234567p22s", &context_ryanmen);
+        let results_ryanmen = all_scores("234567m234567p22s", &context_ryanmen);
         let best_ryanmen = best_score(&results_ryanmen);
 
         let context_tanki = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 2)); // Tanki on pair
-        let results_tanki = score_hand("234567m234567p22s", &context_tanki);
+        let results_tanki = all_scores("234567m234567p22s", &context_tanki);
         let best_tanki = best_score(&results_tanki);
 
         // Ryanmen should give Pinfu and thus higher payment
@@ -2260,7 +2258,7 @@ mod tests {
 
         let context = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 1));
-        let results = score_hand("1133m2255p4477s11z", &context);
+        let results = all_scores("1133m2255p4477s11z", &context);
 
         // Should find Chiitoitsu interpretation
         let has_chiitoitsu = results.iter().any(|r| r.fu.total == 25);
@@ -2275,7 +2273,7 @@ mod tests {
 
         let context_1z = GameContext::new(WinType::Tsumo, Honor::East, Honor::East)
             .with_winning_tile(Tile::honor(Honor::East)); // East wind triplet
-        let results_1z = score_hand("123m456p789s11122z", &context_1z);
+        let results_1z = all_scores("123m456p789s11122z", &context_1z);
         let best_1z = best_score(&results_1z);
 
         // Should have double yakuhai (round + seat wind)
@@ -2296,12 +2294,12 @@ mod tests {
 
         let context_ron = GameContext::new(WinType::Ron, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 7)); // Ryanmen
-        let results_ron = score_hand("234567m234567p22s", &context_ron);
+        let results_ron = all_scores("234567m234567p22s", &context_ron);
         let best_ron = best_score(&results_ron);
 
         let context_tsumo = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 7)); // Ryanmen
-        let results_tsumo = score_hand("234567m234567p22s", &context_tsumo);
+        let results_tsumo = all_scores("234567m234567p22s", &context_tsumo);
         let best_tsumo = best_score(&results_tsumo);
 
         // Tsumo should have one more han (menzen tsumo)
@@ -2326,13 +2324,13 @@ mod tests {
         let context_dora_win = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Sou, 2))
             .with_dora(vec![Tile::suited(Suit::Sou, 1)]); // 2s is dora
-        let results_dora = score_hand("234567m234567p22s", &context_dora_win);
+        let results_dora = all_scores("234567m234567p22s", &context_dora_win);
         let best_dora = best_score(&results_dora);
 
         let context_no_dora_win = GameContext::new(WinType::Tsumo, Honor::East, Honor::South)
             .with_winning_tile(Tile::suited(Suit::Man, 7))
             .with_dora(vec![Tile::suited(Suit::Sou, 1)]); // 2s is dora
-        let results_no_dora = score_hand("234567m234567p22s", &context_no_dora_win);
+        let results_no_dora = all_scores("234567m234567p22s", &context_no_dora_win);
         let best_no_dora = best_score(&results_no_dora);
 
         // Both should have 2 dora (the pair 22s)
@@ -2363,7 +2361,7 @@ mod tests {
             .with_nukidora(4)
             .with_dora(vec![west, west]);
 
-        let results = score_hand("111999m123p456s11z", &context);
+        let results = all_scores("111999m123p456s11z", &context);
         let best = best_score(&results);
         assert_eq!(best.score_level, ScoreLevel::Yakuman(1));
         assert_eq!(best.payment.total, 16000 + 8000);
