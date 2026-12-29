@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::str::FromStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Suit {
@@ -149,6 +150,14 @@ impl TryFrom<&str> for Tile {
     type Error = String;
 
     fn try_from(input: &str) -> Result<Self, Self::Error> {
+        input.parse()
+    }
+}
+
+impl FromStr for Tile {
+    type Err = String;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
         // Convert the string to a list of characters
         let chars: Vec<char> = input.chars().collect();
 
@@ -159,12 +168,6 @@ impl TryFrom<&str> for Tile {
 
         let value_char = chars[0];
         let type_char = chars[1];
-
-        // TASK: Use a 'match' statement here to handle type_char
-        // 'm' -> Suit::Man
-        // 'p' -> Suit::Pin
-        // 's' -> Suit::Sou
-        // 'z' -> This is usually how honors are represented (1z = East, etc.)
 
         match type_char {
             'm' | 'p' | 's' => {
@@ -186,9 +189,7 @@ impl TryFrom<&str> for Tile {
             'z' => {
                 // Map 1-7 to the Honor enum variants
                 // 1=East, 2=South, 3=West, 4=North, 5=White, 6=Green, 7=Red
-                // 1. Create a variable for the specific Honor variant
                 let val_digit = value_char.to_digit(10).ok_or("Not a digit")? as u8;
-                // 2. Use a match on val_digit (1 through 7)
                 let honor_variant = match val_digit {
                     1 => Honor::East,
                     2 => Honor::South,
@@ -197,11 +198,9 @@ impl TryFrom<&str> for Tile {
                     5 => Honor::White,
                     6 => Honor::Green,
                     7 => Honor::Red,
-                    // ... and so on ...
                     _ => return Err("Out of bounds for Honors".into()),
                 };
 
-                // 3. Wrap that variant into the Tile enum and return it successfully
                 Ok(Tile::Honor(honor_variant))
             }
             _ => Err(format!("Unknown suit: {}", type_char)),
