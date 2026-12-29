@@ -9,10 +9,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::context::{GameContext, WinType};
-use crate::hand::{HandStructure, Meld, winning_tile_in_closed_sequence};
+use crate::hand::{
+    HandStructure, Meld, decompose_hand, decompose_hand_with_melds, winning_tile_in_closed_sequence,
+};
+use crate::parse::to_counts;
 use crate::tile::{Honor, Tile};
 use crate::wait::{best_wait_type_for_scoring, is_pinfu};
-use crate::yaku::YakuResult;
+use crate::yaku::{YakuResult, detect_yaku_with_context};
 
 /// Score limit levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -530,6 +533,144 @@ pub fn calculate_score(
     }
 }
 
+// ============================================================================
+// Scoring a Hand
+// ============================================================================
+
+/// One interpretation of a winning hand, with its yaku and score
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HandScore {
+    pub structure: HandStructure,
+    pub yaku: YakuResult,
+    pub score: ScoringResult,
+}
+
+/// Why a hand has no score
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoScore {
+    /// The tiles do not form a winning hand
+    NotAWinningHand,
+    /// The hand is complete but has no yaku
+    NoYaku,
+}
+
+impl std::fmt::Display for NoScore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            NoScore::NotAWinningHand => "No valid hand structure found",
+            NoScore::NoYaku => "No valid yaku found for this hand",
+        })
+    }
+}
+
+impl std::error::Error for NoScore {}
+
+/// Score a winning hand.
+///
+/// A hand with more than one interpretation gets the one that pays the most.
+/// When they pay the same, a real yakuman comes before a counted one, then
+/// higher han, then higher fu.
+///
+/// # Arguments
+/// * `tiles` - Tiles in hand with the winning tile, without called melds
+/// * `melds` - Called melds and closed kans. An open one makes the hand open
+/// * `context` - Game context. Set the winning tile, and the counts of red
+///   fives and nukidora, which `tiles` does not show
+///
+/// The input is not validated, see `validate_hand_with_context`.
+pub fn score_hand(
+    tiles: &[Tile],
+    melds: &[Meld],
+    context: &GameContext,
+) -> Result<HandScore, NoScore> {
+    let best = score_all_interpretations(tiles, melds, context)
+        .into_iter()
+        .next()
+        .ok_or(NoScore::NotAWinningHand)?;
+
+    if best.yaku.yaku_list.is_empty() {
+        return Err(NoScore::NoYaku);
+    }
+    Ok(best)
+}
+
+/// Score every interpretation of a hand, best first. `score_hand` returns the
+/// first one. Those without a yaku come last.
+pub fn score_all_interpretations(
+    tiles: &[Tile],
+    melds: &[Meld],
+    context: &GameContext,
+) -> Vec<HandScore> {
+    if melds.len() > 4 {
+        return Vec::new();
+    }
+
+    let mut context = context.clone();
+    context.is_open |= melds.iter().any(Meld::is_open);
+
+    let counts = to_counts(tiles);
+    let structures = if melds.is_empty() {
+        decompose_hand(&counts)
+    } else {
+        decompose_hand_with_melds(&counts, melds)
+    };
+
+    // Dora count in called melds too
+    let mut all_tiles = tiles.to_vec();
+    all_tiles.extend(melds.iter().flat_map(Meld::tiles));
+    let all_counts = to_counts(&all_tiles);
+
+    let mut results: Vec<_> = structures
+        .into_iter()
+        .map(|structure| {
+            let yaku = detect_yaku_with_context(&structure, &all_counts, &context);
+            let score = calculate_score(&structure, &yaku, &context);
+            HandScore {
+                structure,
+                yaku,
+                score,
+            }
+        })
+        .collect();
+    results.sort_by_key(|result| std::cmp::Reverse(rank(result)));
+    results
+}
+
+/// Find the winning tile that gives a hand its best score, for when the
+/// winning tile is not known. The lowest tile is chosen among equals.
+/// Returns None if no tile gives the hand a yaku.
+pub fn infer_winning_tile(tiles: &[Tile], melds: &[Meld], context: &GameContext) -> Option<Tile> {
+    let mut candidates = tiles.to_vec();
+    candidates.sort();
+    candidates.dedup();
+
+    let mut best = None;
+    for tile in candidates {
+        let context = context.clone().with_winning_tile(tile);
+        if let Ok(result) = score_hand(tiles, melds, &context) {
+            let rank = rank(&result);
+            if best.is_none_or(|(best_rank, _)| rank > best_rank) {
+                best = Some((rank, tile));
+            }
+        }
+    }
+    best.map(|(_, tile)| tile)
+}
+
+/// Sort key for the interpretations of a hand, higher is better: a yaku at
+/// all, payment, real yakuman, han, fu, fu before rounding
+fn rank(result: &HandScore) -> (bool, u32, bool, u8, u8, u8) {
+    let score = &result.score;
+    (
+        !result.yaku.yaku_list.is_empty(),
+        score.payment.total,
+        result.yaku.is_yakuman,
+        score.han,
+        score.fu.total,
+        score.fu.breakdown.raw_total,
+    )
+}
+
 /// Format a scoring result for display
 pub fn format_score(result: &ScoringResult, yaku_result: &YakuResult) -> String {
     let mut output = String::new();
@@ -591,38 +732,20 @@ pub fn format_score(result: &ScoringResult, yaku_result: &YakuResult) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hand::decompose_hand;
-    use crate::parse::{parse_hand, to_counts};
+    use crate::parse::parse_hand;
     use crate::tile::Suit;
-    use crate::yaku::detect_yaku_with_context;
 
     // ===== Helper Functions =====
 
     fn all_scores(hand: &str, context: &GameContext) -> Vec<ScoringResult> {
-        let tiles = parse_hand(hand).unwrap();
-        let counts = to_counts(&tiles);
-        let structures = decompose_hand(&counts);
-
-        structures
-            .iter()
-            .map(|s| {
-                let yaku_result = detect_yaku_with_context(s, &counts, context);
-                calculate_score(s, &yaku_result, context)
-            })
+        score_all_interpretations(&parse_hand(hand).unwrap(), &[], context)
+            .into_iter()
+            .map(|result| result.score)
             .collect()
     }
 
     fn best_score(results: &[ScoringResult]) -> &ScoringResult {
-        results
-            .iter()
-            .max_by(|a, b| {
-                a.payment
-                    .total
-                    .cmp(&b.payment.total)
-                    .then_with(|| a.han.cmp(&b.han))
-                    .then_with(|| b.fu.total.cmp(&a.fu.total))
-            })
-            .unwrap()
+        &results[0]
     }
 
     // ===== Fu Calculation Tests =====
@@ -1597,11 +1720,8 @@ mod tests {
     #[test]
     fn test_sextuple_yakuman_pure_functions() {
         // The natural 6-unit hand is four kans (e.g. rr[eeee][ssss][wwww][nnnn]).
-        // It is not testable via score_hand: parse_hand flattens called melds into
-        // a raw tile list and score_hand calls the meld-unaware decompose_hand,
-        // which returns no structures. The kan path is covered end-to-end by the
-        // existing Suukantsu tests; a true 6-unit end-to-end test would need a
-        // meld-aware helper (parse_hand_with_aka + decompose_hand_with_melds).
+        // It is not testable via all_scores, which takes no melds. The kan path is
+        // covered end-to-end by the existing Suukantsu tests.
         // Cover unit 6 with the pure scoring functions here.
         assert_eq!(determine_score_level(78, 30, true), ScoreLevel::Yakuman(6));
         assert_eq!(ScoreLevel::Yakuman(6).basic_points(), 48000);
@@ -2092,7 +2212,6 @@ mod tests {
 
     #[test]
     fn test_winning_tile_inference_prefers_higher_payment() {
-        // When two interpretations tie on han, prefer lower fu (but both rounded same)
         // When payment is equal, prefer higher han
 
         // This tests the scoring comparison logic that inference relies on

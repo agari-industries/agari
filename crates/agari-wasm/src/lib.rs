@@ -3,22 +3,19 @@
 //! This crate provides JavaScript-friendly wrappers around the core Agari library,
 //! allowing it to be used in web applications via WebAssembly.
 
-use std::collections::HashSet;
-
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 use agari::context::{GameContext, WinType};
-use agari::hand::{HandStructure, decompose_hand, decompose_hand_with_melds};
-use agari::parse::TileCounts;
+use agari::hand::HandStructure;
 use agari::parse::{parse_hand_with_aka, to_counts, validate_hand_with_context};
 use agari::rules::Rules;
-use agari::scoring::{ScoringResult, calculate_score};
+use agari::scoring::{HandScore, infer_winning_tile};
 use agari::shanten::{
     ShantenResult, UkeireResult, calculate_shanten_with_melds, calculate_ukeire_with_rules,
 };
 use agari::tile::{Honor, Tile};
-use agari::yaku::{Yaku, YakuResult, detect_yaku_with_context};
+use agari::yaku::Yaku;
 
 /// Initialize panic hook for better error messages in the browser console
 #[wasm_bindgen(start)]
@@ -306,16 +303,6 @@ pub fn validate_hand(hand: &str) -> JsValue {
 fn score_hand_internal(request: &ScoreRequest) -> Result<ScoringOutput, String> {
     // Parse the hand
     let parsed = parse_hand_with_aka(&request.hand).map_err(|e| e.to_string())?;
-    let counts = to_counts(&parsed.tiles);
-
-    // For dora counting, we need ALL tiles including those in called melds
-    let all_tiles_counts = {
-        let mut all_tiles = parsed.tiles.clone();
-        for called_meld in &parsed.called_melds {
-            all_tiles.extend(&called_meld.tiles);
-        }
-        to_counts(&all_tiles)
-    };
 
     // Parse winds
     let round_wind = parse_wind(&request.round_wind)?;
@@ -390,57 +377,22 @@ fn score_hand_internal(request: &ScoreRequest) -> Result<ScoringOutput, String> 
 
     validate_hand_with_context(&parsed, &context)?;
 
-    // Decompose the hand
-    let structures = if parsed.called_melds.is_empty() {
-        decompose_hand(&counts)
-    } else {
-        let melds: Vec<_> = parsed
-            .called_melds
-            .iter()
-            .map(|cm| cm.meld.clone())
-            .collect();
-        decompose_hand_with_melds(&counts, &melds)
-    };
+    let melds: Vec<_> = parsed
+        .called_melds
+        .iter()
+        .map(|cm| cm.meld.clone())
+        .collect();
 
-    if structures.is_empty() {
-        return Err("No valid hand structure found".to_string());
+    // If no winning tile was specified, use the one that gives the best score
+    if !explicit_winning_tile {
+        context.winning_tile = infer_winning_tile(&parsed.tiles, &melds, &context);
     }
 
-    // If no winning tile was specified, infer the best one by trying all unique tiles
-    let (best, context) = if explicit_winning_tile {
-        // Use the specified winning tile - score each structure interpretation
-        let mut best: Option<(HandStructure, YakuResult, ScoringResult)> = None;
-
-        for structure in &structures {
-            let yaku = detect_yaku_with_context(structure, &all_tiles_counts, &context);
-
-            // Skip interpretations with no yaku
-            if yaku.yaku_list.is_empty() {
-                continue;
-            }
-
-            let score = calculate_score(structure, &yaku, &context);
-
-            let is_better = match &best {
-                None => true,
-                Some((_, _, best_score)) => {
-                    score.payment.total > best_score.payment.total
-                        || (score.payment.total == best_score.payment.total
-                            && score.han > best_score.han)
-                }
-            };
-
-            if is_better {
-                best = Some((structure.clone(), yaku, score));
-            }
-        }
-        (best, context)
-    } else {
-        // Infer the best winning tile by trying all unique tiles in the hand
-        infer_best_winning_tile(&structures, &all_tiles_counts, context, &parsed.tiles)
-    };
-
-    let (structure, yaku, score) = best.ok_or("No valid yaku found for this hand")?;
+    let HandScore {
+        structure,
+        yaku,
+        score,
+    } = agari::scoring::score_hand(&parsed.tiles, &melds, &context).map_err(|e| e.to_string())?;
 
     // Convert to output format
     let yaku_list: Vec<YakuInfo> = yaku
@@ -550,55 +502,6 @@ fn parse_wind(s: &str) -> Result<Honor, String> {
 
 fn parse_single_tile(s: &str) -> Result<Tile, String> {
     Tile::try_from(s)
-}
-
-/// Infer the best winning tile by trying all unique tiles in the hand
-fn infer_best_winning_tile(
-    structures: &[HandStructure],
-    all_tiles_counts: &TileCounts,
-    base_context: GameContext,
-    tiles: &[Tile],
-) -> (
-    Option<(HandStructure, YakuResult, ScoringResult)>,
-    GameContext,
-) {
-    // Get unique tiles in the hand
-    let unique_tiles: HashSet<Tile> = tiles.iter().copied().collect();
-
-    let mut best: Option<(HandStructure, YakuResult, ScoringResult)> = None;
-    let mut best_context = base_context.clone();
-    let mut best_score: Option<(u32, u8, u8)> = None; // (payment, han, 255-fu for comparison)
-
-    for winning_tile in unique_tiles {
-        let context = base_context.clone().with_winning_tile(winning_tile);
-
-        for structure in structures {
-            let yaku_result = detect_yaku_with_context(structure, all_tiles_counts, &context);
-
-            // Skip interpretations with no yaku
-            if yaku_result.yaku_list.is_empty() {
-                continue;
-            }
-
-            let score = calculate_score(structure, &yaku_result, &context);
-
-            // Compare: prefer higher payment, then higher han, then lower fu
-            let current = (score.payment.total, score.han, 255 - score.fu.total);
-
-            let is_better = match best_score {
-                None => true,
-                Some(best) => current > best,
-            };
-
-            if is_better {
-                best_score = Some(current);
-                best_context = context.clone();
-                best = Some((structure.clone(), yaku_result, score));
-            }
-        }
-    }
-
-    (best, best_context)
 }
 
 fn parse_tile_list(tiles: &[String]) -> Result<Vec<agari::tile::Tile>, String> {

@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **`score_hand`**: Scores a hand in one call and returns the best result. `score_all_interpretations` returns all of them, and `infer_winning_tile` finds the best winning tile when it isn't known.
+
+### Fixed
+
+- **Rare scoring ties**: Some hands can be scored two ways for the same points. Suuankou is now shown over a counted yakuman, and otherwise the higher han, then the higher fu. Points don't change.
+- **No winning tile given**: The same hand now gives the same result on every run, and `--all` shows every way to score it with that tile.
+
 ## [0.27.0]
 
 ### Fixed

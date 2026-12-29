@@ -2,7 +2,6 @@
 //!
 //! A command-line tool for calculating the score of a Riichi Mahjong hand.
 
-use std::collections::HashSet;
 use std::process;
 
 use clap::Parser;
@@ -16,16 +15,18 @@ use agari::{
         format_hand_normalized, format_structure, format_structure_normalized, honor_name,
         tile_to_ascii, tile_to_unicode,
     },
-    hand::{HandStructure, decompose_hand, decompose_hand_with_melds},
+    hand::HandStructure,
     parse::{
         TileCounts, parse_hand_with_aka, to_counts, validate_hand, validate_hand_with_context,
         validate_hand_with_melds, validate_tiles_and_calls,
     },
     rules::{Renhou, Rules, Variant},
-    scoring::{ScoreLevel, ScoringResult, calculate_score},
+    scoring::{
+        HandScore, ScoreLevel, ScoringResult, infer_winning_tile, score_all_interpretations,
+    },
     shanten::{ShantenType, calculate_shanten_with_melds, calculate_ukeire_with_rules},
     tile::{Honor, Suit, Tile},
-    yaku::{Yaku, YakuResult, detect_yaku_with_context},
+    yaku::Yaku,
 };
 
 const AFTER_HELP: &str = r#"HAND FORMAT:
@@ -321,66 +322,6 @@ struct JsonUkeireTile {
     available: u8,
 }
 
-/// Infer the best winning tile when none is specified.
-/// Tries each unique tile in the hand and returns the results with the context
-/// that produces the highest score.
-fn infer_best_winning_tile(
-    structures: &[HandStructure],
-    all_tiles_counts: &TileCounts,
-    base_context: GameContext,
-    tiles: &[Tile],
-) -> (Vec<(HandStructure, YakuResult, ScoringResult)>, GameContext) {
-    // Get unique tiles in the hand
-    let unique_tiles: HashSet<Tile> = tiles.iter().copied().collect();
-
-    let mut best_results: Vec<(HandStructure, YakuResult, ScoringResult)> = Vec::new();
-    let mut best_context = base_context.clone();
-    let mut best_score: Option<(u32, u8, u8)> = None; // (payment, han, -fu for comparison)
-
-    for winning_tile in unique_tiles {
-        let context = base_context.clone().with_winning_tile(winning_tile);
-
-        for structure in structures {
-            let yaku_result = detect_yaku_with_context(structure, all_tiles_counts, &context);
-            let score = calculate_score(structure, &yaku_result, &context);
-
-            // Compare: prefer higher payment, then higher han, then lower fu
-            let current = (score.payment.total, score.han, 255 - score.fu.total);
-
-            let is_better = match best_score {
-                None => true,
-                Some(best) => current > best,
-            };
-
-            if is_better {
-                best_score = Some(current);
-                best_context = context.clone();
-                best_results.clear();
-            }
-
-            // If this matches the best score, add to results
-            if Some(current) == best_score {
-                best_results.push((structure.clone(), yaku_result, score));
-            }
-        }
-    }
-
-    // If no results found (shouldn't happen), fall back to no winning tile
-    if best_results.is_empty() {
-        let results: Vec<_> = structures
-            .iter()
-            .map(|s| {
-                let yaku_result = detect_yaku_with_context(s, all_tiles_counts, &base_context);
-                let score = calculate_score(s, &yaku_result, &base_context);
-                (s.clone(), yaku_result, score)
-            })
-            .collect();
-        (results, base_context)
-    } else {
-        (best_results, best_context)
-    }
-}
-
 fn main() {
     let args = Args::parse();
 
@@ -576,17 +517,8 @@ fn main() {
         process::exit(1);
     }
 
-    // Convert to tile counts (for hand decomposition)
+    // Convert to tile counts (for shanten)
     let counts = to_counts(&parsed.tiles);
-
-    // For dora counting, we need ALL tiles including those in called melds
-    let all_tiles_counts = {
-        let mut all_tiles = parsed.tiles.clone();
-        for called_meld in &parsed.called_melds {
-            all_tiles.extend(&called_meld.tiles);
-        }
-        to_counts(&all_tiles)
-    };
 
     let use_unicode = !args.ascii;
 
@@ -634,20 +566,21 @@ fn main() {
         return;
     }
 
-    // Decompose the hand
-    let structures = if has_called_melds {
-        // Extract the Meld objects from CalledMeld
-        let called_melds: Vec<_> = parsed
-            .called_melds
-            .iter()
-            .map(|cm| cm.meld.clone())
-            .collect();
-        decompose_hand_with_melds(&counts, &called_melds)
-    } else {
-        decompose_hand(&counts)
-    };
+    let called_melds: Vec<_> = parsed
+        .called_melds
+        .iter()
+        .map(|cm| cm.meld.clone())
+        .collect();
 
-    if structures.is_empty() {
+    // If no winning tile was specified, use the one that gives the best score
+    if explicit_winning_tile.is_none() {
+        context.winning_tile = infer_winning_tile(&parsed.tiles, &called_melds, &context);
+    }
+
+    // Best interpretation first
+    let results = score_all_interpretations(&parsed.tiles, &called_melds, &context);
+
+    if results.is_empty() {
         eprintln!(
             "{}",
             "❌ This hand has no valid winning structure.".red().bold()
@@ -655,54 +588,20 @@ fn main() {
         process::exit(1);
     }
 
-    // Score each decomposition
-    // Note: We use all_tiles_counts for yaku detection to properly count dora
-    // in called melds (pons, chis, kans)
-    //
-    // If no winning tile was specified, we need to infer the best one.
-    // Try each unique tile in the hand and pick the one that maximizes score.
-    let (mut results, context) = if explicit_winning_tile.is_none() {
-        infer_best_winning_tile(&structures, &all_tiles_counts, context, &parsed.tiles)
-    } else {
-        let results: Vec<_> = structures
-            .iter()
-            .map(|s| {
-                let yaku_result = detect_yaku_with_context(s, &all_tiles_counts, &context);
-                let score = calculate_score(s, &yaku_result, &context);
-                (s.clone(), yaku_result, score)
-            })
-            .collect();
-        (results, context)
-    };
-
-    // Sort by score (highest first)
-    // When payment is the same (e.g., both yakuman), prefer:
-    // 1. Higher han (more yaku = better hand)
-    // 2. Lower fu (better technique / cleaner hand)
-    results.sort_by(|a, b| {
-        b.2.payment
-            .total
-            .cmp(&a.2.payment.total)
-            .then_with(|| b.2.han.cmp(&a.2.han))
-            .then_with(|| a.2.fu.total.cmp(&b.2.fu.total))
-    });
-
     // Filter to best interpretation only (unless --all)
-    let results_to_show: Vec<_> = if args.all {
-        results.iter().map(|(s, y, sc)| (s, y, sc)).collect()
-    } else {
-        results
-            .iter()
-            .take(1)
-            .map(|(s, y, sc)| (s, y, sc))
-            .collect()
-    };
+    let shown = if args.all { results.len() } else { 1 };
+    let results_to_show = &results[..shown];
 
     // JSON output mode
     if args.json {
         let interpretations: Vec<JsonInterpretation> = results_to_show
             .iter()
-            .map(|&(structure, yaku_result, score)| {
+            .map(|result| {
+                let HandScore {
+                    structure,
+                    yaku: yaku_result,
+                    score,
+                } = result;
                 let yaku_list: Vec<JsonYaku> = yaku_result
                     .yaku_list
                     .iter()
@@ -811,7 +710,12 @@ fn main() {
     // Display results (human-readable)
     print_header(use_unicode);
 
-    for (i, &(structure, yaku_result, score)) in results_to_show.iter().enumerate() {
+    for (i, result) in results_to_show.iter().enumerate() {
+        let HandScore {
+            structure,
+            yaku: yaku_result,
+            score,
+        } = result;
         if i > 0 {
             println!("\n{}", "─".repeat(50));
         }

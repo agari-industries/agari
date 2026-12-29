@@ -81,25 +81,15 @@ fn renhou(result: &mut YakuResult, value: Renhou) {
 #[cfg(test)]
 mod tests {
     use crate::context::{GameContext, WinType};
-    use crate::hand::decompose_hand;
-    use crate::parse::{parse_hand, to_counts};
+    use crate::parse::parse_hand;
     use crate::rules::{Renhou, Rules};
-    use crate::scoring::{ScoringResult, calculate_score};
+    use crate::scoring::{ScoringResult, score_all_interpretations};
     use crate::tile::{Honor, Suit, Tile};
-    use crate::yaku::{Yaku, YakuResult, detect_yaku_with_context};
+    use crate::yaku::{Yaku, YakuResult};
 
-    /// Score every decomposition and keep the one that pays most, as callers do
     fn score(hand: &str, context: &GameContext) -> (YakuResult, ScoringResult) {
-        let counts = to_counts(&parse_hand(hand).unwrap());
-        decompose_hand(&counts)
-            .iter()
-            .map(|s| {
-                let yaku = detect_yaku_with_context(s, &counts, context);
-                let score = calculate_score(s, &yaku, context);
-                (yaku, score)
-            })
-            .max_by_key(|(_, score)| score.payment.total)
-            .unwrap()
+        let best = score_all_interpretations(&parse_hand(hand).unwrap(), &[], context).remove(0);
+        (best.yaku, best.score)
     }
 
     // Riichi is the only yaku: West triplet, South pair, ron on 1m

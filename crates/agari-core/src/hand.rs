@@ -84,6 +84,17 @@ impl Meld {
         }
     }
 
+    /// All tiles in this meld
+    pub(crate) fn tiles(&self) -> Vec<Tile> {
+        match *self {
+            Meld::Shuntsu(Tile::Suited { suit, value }, _) => {
+                (value..value + 3).map(|v| Tile::suited(suit, v)).collect()
+            }
+            Meld::Shuntsu(tile, _) | Meld::Koutsu(tile, _) => vec![tile; 3],
+            Meld::Kan(tile, _) => vec![tile; 4],
+        }
+    }
+
     /// Check if this is a triplet or kan (for yaku detection)
     pub fn is_triplet_or_kan(&self) -> bool {
         matches!(self, Meld::Koutsu(_, _) | Meld::Kan(_, _))
