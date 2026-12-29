@@ -19,3 +19,7 @@ install-path = "CARGO_HOME"
 publish-jobs = ["homebrew", "./publish-crates-io"]
 # Whether to install an updater program
 install-updater = false
+
+# GitHub retired macos-14, the default runner for this target
+[dist.github-custom-runners]
+aarch64-apple-darwin = "macos-15"
